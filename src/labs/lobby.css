@@ -60,7 +60,7 @@
 
 .lobby-labs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
   max-width: 77rem;
   margin-inline: auto;
@@ -84,6 +84,7 @@
 .lobby-card-circuit { --lab-accent: #f6bf7c; --lab-background: #37271d; --lab-image: url('/labs-art/circuit.webp'); }
 .lobby-card-chemistry { --lab-accent: #abefd0; --lab-background: #163b32; --lab-image: url('/labs-art/chemistry.webp'); }
 .lobby-card-physics { --lab-accent: #c4c4ff; --lab-background: #252f62; --lab-image: url('/labs-art/physics.webp'); }
+.lobby-card-junior { --lab-accent: #f4d683; --lab-background: #332851; --lab-image: linear-gradient(135deg, #345f7a, #715589 52%, #cb815d); }
 
 .lobby-card-art {
   position: absolute;
@@ -172,6 +173,9 @@
 .lab-home-link { display: inline-block; padding: 0.72rem 0.9rem; border: 1px solid #4a657e; border-radius: 0.58rem; background: #1a283c; color: #f0f8fc; text-decoration: none; font-weight: 650; }
 .lab-home-link:hover { border-color: #9bdecf; }
 .lab-navigation-bar .lab-voice { flex: 0 1 36rem; }
+@media (max-width: 64rem) {
+  .lobby-labs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 48rem) {
   .lobby-labs { grid-template-columns: 1fr; }
   .lobby-card { min-height: 17rem; }

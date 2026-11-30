@@ -10,6 +10,7 @@ const labs = [
   { to: 'circuit', title: 'Circuit Bench', description: 'Wire a circuit, power a bulb, and test it with a multimeter.' },
   { to: 'chemistry', title: 'Chemistry Lab', description: 'Explore the starter workbench or compare samples with a pH indicator.' },
   { to: 'physics', title: 'Physics Lab', description: 'Play cricket on Earth and the Moon. See what gravity changes.' },
+  { to: 'junior', title: 'Kids Lab', description: 'Explore playful stations for letters, counting, colors, and more.' },
 ] satisfies { to: Exclude<Destination, 'lobby'>; title: string; description: string }[];
 
 function VoiceNavigation() {
