@@ -60,7 +60,7 @@
 
 .lobby-labs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
   max-width: 77rem;
   margin-inline: auto;
@@ -84,6 +84,7 @@
 .lobby-card-circuit { --lab-accent: #f6bf7c; --lab-background: #37271d; --lab-image: url('/labs-art/circuit.webp'); }
 .lobby-card-chemistry { --lab-accent: #abefd0; --lab-background: #163b32; --lab-image: url('/labs-art/chemistry.webp'); }
 .lobby-card-physics { --lab-accent: #c4c4ff; --lab-background: #252f62; --lab-image: url('/labs-art/physics.webp'); }
+.lobby-card-junior { --lab-accent: #f4d683; --lab-background: #332851; --lab-image: linear-gradient(135deg, #345f7a, #715589 52%, #cb815d); }
 
 .lobby-card-art {
   position: absolute;
@@ -149,6 +150,9 @@
 .lab-voice-modes button { font-size: 0.85rem; padding-inline: 0.5rem; }
 .lab-voice-modes [aria-pressed='true'] { color: #162e27; background: #ace6cc; }
 .lab-voice-network { flex-basis: 100%; padding-inline: 0.48rem; color: #d5e1e9; }
+.lab-voice-account { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin: 0; color: #d5e1e9; }
+.lab-voice-account button { padding: 0.38rem 0.65rem; }
+.lab-voice-account small { flex-basis: 100%; }
 .lab-voice-type { flex-basis: 100%; padding-inline: 0.48rem; color: #c5d4e5; font-size: 0.89rem; }
 .lab-voice-type summary { width: fit-content; cursor: pointer; }
 .lab-voice-type form { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.5rem; }
@@ -169,6 +173,9 @@
 .lab-home-link { display: inline-block; padding: 0.72rem 0.9rem; border: 1px solid #4a657e; border-radius: 0.58rem; background: #1a283c; color: #f0f8fc; text-decoration: none; font-weight: 650; }
 .lab-home-link:hover { border-color: #9bdecf; }
 .lab-navigation-bar .lab-voice { flex: 0 1 36rem; }
+@media (max-width: 64rem) {
+  .lobby-labs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 48rem) {
   .lobby-labs { grid-template-columns: 1fr; }
   .lobby-card { min-height: 17rem; }

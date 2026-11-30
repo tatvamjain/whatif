@@ -128,6 +128,71 @@ build in `dist/` on the same origin.
 python -m unittest server.test_live
 ```
 
+## Deploy to Google Cloud Run
+
+The Cloud Run `app` image serves the production lobby and lab modules from the
+same FastAPI service as the Gemini Live WebSocket. The app is public, but Gemini
+Live requires Firebase Google sign-in and allows up to six turns per account per
+minute. The in-memory limit is scoped to one Cloud Run instance; keep
+`--max 1` unless the limiter is moved to shared storage.
+
+In the Firebase Console, add Firebase to the Google Cloud project if needed,
+create a Web app, enable Google as a sign-in provider under Authentication, and
+copy its public web configuration. Add the Cloud Run service domain to
+Authentication's authorized domains after the first deployment.
+Until Firebase Authentication and its Google provider are enabled, sign-in will
+fail and Gemini Live will remain unavailable; keep `WHATIF_REQUIRE_AUTH=1` on
+the public service rather than disabling the auth gate.
+
+The following example uses the selected project and region. Create an Artifact
+Registry repository and a dedicated runtime service account, then grant it
+Vertex AI access:
+
+```sh
+PROJECT_ID=whatif-lab-kgywn3u8
+REGION=us-central1
+SERVICE=whatif
+REPOSITORY=whatif
+IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE"
+SERVICE_ACCOUNT="whatif-run@$PROJECT_ID.iam.gserviceaccount.com"
+
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+  firebase.googleapis.com identitytoolkit.googleapis.com aiplatform.googleapis.com \
+  --project="$PROJECT_ID"
+gcloud artifacts repositories create "$REPOSITORY" --repository-format=docker \
+  --location="$REGION" --project="$PROJECT_ID"
+gcloud iam service-accounts create whatif-run --project="$PROJECT_ID"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:$SERVICE_ACCOUNT" --role=roles/aiplatform.user
+gcloud auth configure-docker "$REGION-docker.pkg.dev"
+```
+
+Set the four `VITE_FIREBASE_*` shell variables from the Firebase Web app
+configuration, then build and push the image. These client values are public
+configuration, not service credentials.
+
+```sh
+docker build --target app -t "$IMAGE" \
+  --build-arg VITE_FIREBASE_API_KEY="$VITE_FIREBASE_API_KEY" \
+  --build-arg VITE_FIREBASE_AUTH_DOMAIN="$VITE_FIREBASE_AUTH_DOMAIN" \
+  --build-arg VITE_FIREBASE_PROJECT_ID="$VITE_FIREBASE_PROJECT_ID" \
+  --build-arg VITE_FIREBASE_APP_ID="$VITE_FIREBASE_APP_ID" .
+docker push "$IMAGE"
+gcloud run deploy "$SERVICE" --image="$IMAGE" --region="$REGION" \
+  --project="$PROJECT_ID" --service-account="$SERVICE_ACCOUNT" \
+  --allow-unauthenticated --port=8080 --memory=1Gi --cpu=1 \
+  --max=1 --concurrency=2 --timeout=300 \
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=$REGION,FIREBASE_PROJECT_ID=$PROJECT_ID,WHATIF_REQUIRE_AUTH=1"
+SERVICE_URL="$(gcloud run services describe "$SERVICE" --region="$REGION" \
+  --project="$PROJECT_ID" --format='value(status.url)')"
+gcloud run services update "$SERVICE" --region="$REGION" --project="$PROJECT_ID" \
+  --update-env-vars="WHATIF_LIVE_ORIGIN=$SERVICE_URL"
+```
+
+Add the hostname from `SERVICE_URL` to Firebase Authentication's authorized
+domains. The service uses its attached service account for Vertex AI; do not
+mount or upload a service-account key.
+
 ### Spoken acceptance checks
 
 Run the 10 prompts in each language with a real microphone. Start with the required

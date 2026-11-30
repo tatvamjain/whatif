@@ -31,7 +31,12 @@ class LiveVoice {
   private toolResults = new Map<string, ToolResult>();
   private textTimer?: number;
 
-  constructor(private publish: (status: LiveStatus) => void, private tool: Tool, private scope: string) {}
+  constructor(
+    private publish: (status: LiveStatus) => void,
+    private tool: Tool,
+    private scope: string,
+    private getIdToken?: () => Promise<string | undefined>,
+  ) {}
 
   private update(update: Partial<LiveStatus>) {
     this.status = { ...this.status, ...update };
@@ -87,7 +92,7 @@ class LiveVoice {
 
   private async connect(generation: number) {
     if (this.socket?.readyState === WebSocket.OPEN) return;
-    let configuration: { configured?: boolean; message?: string };
+    let configuration: { configured?: boolean; message?: string; authRequired?: boolean };
     try {
       const response = await fetch('/api/live/status', { signal: AbortSignal.timeout(4_000), cache: 'no-store' });
       if (!response.ok) throw new Error();
@@ -97,6 +102,8 @@ class LiveVoice {
     }
     if (generation !== this.generation) return;
     if (!configuration.configured) throw new Error(configuration.message || genericError);
+    const token = configuration.authRequired ? await this.getIdToken?.() : undefined;
+    if (configuration.authRequired && !token) throw new Error('Sign in with Google before using Gemini Live.');
 
     const url = new URL('/api/live/ws', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -112,6 +119,9 @@ class LiveVoice {
         window.clearTimeout(timer);
         if (!ready) reject(new Error(message));
         else if (this.socket === socket) this.shutdown(message);
+      };
+      socket.onopen = () => {
+        if (token) socket.send(JSON.stringify({ type: 'auth', token }));
       };
       socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
         if (this.socket !== socket) return;
@@ -289,7 +299,7 @@ class LiveVoice {
   }
 }
 
-export function useGeminiLive(tool: Tool, scope = 'circuit') {
+export function useGeminiLive(tool: Tool, scope = 'circuit', getIdToken?: () => Promise<string | undefined>) {
   const [status, setStatus] = useState(initial);
   const client = useRef<LiveVoice | null>(null);
   const latestTool = useRef(tool);
@@ -297,7 +307,7 @@ export function useGeminiLive(tool: Tool, scope = 'circuit') {
   useEffect(() => () => { client.current?.shutdown('', false); client.current = null; }, [scope]);
 
   function session() {
-    return client.current ??= new LiveVoice(setStatus, (name, args) => latestTool.current(name, args), scope);
+    return client.current ??= new LiveVoice(setStatus, (name, args) => latestTool.current(name, args), scope, getIdToken);
   }
 
   function toggle() {

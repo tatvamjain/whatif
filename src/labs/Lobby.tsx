@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useVoiceCommand } from '../circuit/useVoiceCommand';
 import { useGeminiLive } from '../circuit/useGeminiLive';
 import { LabLink, useLabNavigation } from './Navigation';
+import { VoiceAccount } from './VoiceAccount';
 import type { Destination } from './routes';
 import './lobby.css';
 
@@ -9,19 +10,24 @@ const labs = [
   { to: 'circuit', title: 'Circuit Bench', description: 'Wire a circuit, power a bulb, and test it with a multimeter.' },
   { to: 'chemistry', title: 'Chemistry Lab', description: 'Explore the starter workbench or compare samples with a pH indicator.' },
   { to: 'physics', title: 'Physics Lab', description: 'Play cricket on Earth and the Moon. See what gravity changes.' },
+  { to: 'junior', title: 'Kids Lab', description: 'Explore playful stations for letters, counting, colors, and more.' },
 ] satisfies { to: Exclude<Destination, 'lobby'>; title: string; description: string }[];
 
 function VoiceNavigation() {
-  const { destination, labVoice, routeCommand, voiceMessage } = useLabNavigation();
+  const { destination, labVoice, routeCommand, voiceMessage, voiceAuth } = useLabNavigation();
   const [text, setText] = useState('');
   const [hint, setHint] = useState('');
   const [mode, setMode] = useState<'basic' | 'gemini'>('basic');
   const voice = useVoiceCommand(run);
-  const live = useGeminiLive(handleTool, destination);
+  const live = useGeminiLive(handleTool, destination, voiceAuth.getIdToken);
   const usingLive = mode === 'gemini';
   const active = usingLive ? live.phase !== 'idle' : voice.listening;
   const examples = { lobby: 'Open Circuit Bench', circuit: 'Add a bulb', chemistry: 'Open the pH indicator', physics: 'Launch the ball', junior: 'Open the counting station' };
   const example = examples[destination];
+
+  useEffect(() => {
+    if (voiceAuth.configured && !voiceAuth.user) live.close();
+  }, [voiceAuth.configured, voiceAuth.user]);
 
   function run(command: string) {
     if (routeCommand(command)) { setHint(''); return; }
@@ -79,7 +85,10 @@ function VoiceNavigation() {
         <button type="button" aria-pressed={!usingLive} onClick={() => changeMode('basic')}>Basic speech</button>
         <button type="button" aria-pressed={usingLive} onClick={() => changeMode('gemini')}>Gemini Live</button>
       </div>
-      <button type="button" className="lab-voice-speak" disabled={!usingLive && !voice.supported} onClick={() => {
+      {usingLive && <VoiceAccount auth={voiceAuth} />}
+      <button type="button" className="lab-voice-speak"
+        disabled={(!usingLive && !voice.supported) || (usingLive && voiceAuth.configured && (voiceAuth.loading || !voiceAuth.user))}
+        onClick={() => {
         setHint('');
         if (usingLive) live.toggle();
         else voice.toggle();

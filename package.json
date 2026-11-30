@@ -15,6 +15,7 @@
     "@react-three/fiber": "^9.8.2",
     "@react-three/xr": "^6.6.32",
     "@types/three": "^0.187.0",
+    "firebase": "^13.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "three": "^0.187.0"
@@ -25,5 +26,8 @@
     "@vitejs/plugin-react": "^6.0.0",
     "typescript": "~5.9.3",
     "vite": "^8.0.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.13.6"
   }
 }

@@ -6,6 +6,7 @@ import { BATTERY_RANGE, RESISTOR_PRESETS, batteryVoltage, solveCircuit, type Par
 import { useVoiceCommand } from './useVoiceCommand';
 import { useGeminiLive } from './useGeminiLive';
 import type { LabPageProps } from '../labs/contract';
+import { VoiceAccount } from '../labs/VoiceAccount';
 import { applyLiveEdit, liveSnapshot } from './liveActions';
 import { currentText, flowDirection, voltageText } from './inspection';
 import { CHALLENGES, challengeToolAction, parseChallengeCommand, type ChallengeAction } from './challenges';
@@ -172,7 +173,7 @@ function MeterControls({ bench, display, dispatch }: {
   );
 }
 
-export function CircuitBench({ navigation: { routeCommand }, Link }: LabPageProps) {
+export function CircuitBench({ navigation: { routeCommand, voiceAuth }, Link }: LabPageProps) {
   const [state, setState] = useState(() => {
     try { return createBenchSession(readChallengeScores(localStorage.getItem(SCORE_STORAGE))); }
     catch { return createBenchSession(readChallengeScores(null)); }
@@ -274,11 +275,14 @@ export function CircuitBench({ navigation: { routeCommand }, Link }: LabPageProp
   }, [dispatch, routeCommand, runChallengeAction]);
   const onLabSpeech = useRef<(text: string) => void>(() => {});
   const voice = useVoiceCommand((text) => onLabSpeech.current(text));
-  const live = useGeminiLive(handleLiveTool);
+  const live = useGeminiLive(handleLiveTool, 'circuit', voiceAuth.getIdToken);
   const usingLive = mode === 'live';
   const browserMic = !usingLive || !!state.run;
   const recording = browserMic ? voice.listening : live.phase === 'listening';
   const liveBusy = usingLive && (live.phase === 'connecting' || live.phase === 'thinking');
+  useEffect(() => {
+    if (voiceAuth.configured && !voiceAuth.user) live.close();
+  }, [voiceAuth.configured, voiceAuth.user]);
   useEffect(() => {
     if (state.run && live.phase === 'listening') live.close();
   }, [state.run, live]);
@@ -447,6 +451,7 @@ export function CircuitBench({ navigation: { routeCommand }, Link }: LabPageProp
             <button type="button" aria-pressed={!usingLive} onClick={() => changeMode('local')}>Basic voice</button>
             <button type="button" aria-pressed={usingLive} onClick={() => changeMode('live')}>Gemini Live</button>
           </div>
+          {usingLive && <VoiceAccount auth={voiceAuth} />}
           {usingLive && state.run && <p className="challenge-tutor-note">Gemini teaches. You make the changes.</p>}
           {recording && <div className="speech-wave" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
           <div className="voice-caption" role="status" aria-live="polite" aria-atomic="true">
@@ -475,7 +480,8 @@ export function CircuitBench({ navigation: { routeCommand }, Link }: LabPageProp
           <form className="voice-command" onSubmit={submit}>
             <button type="button" className={recording ? 'mic-button recording' : 'mic-button'}
               aria-label={recording || liveBusy ? 'Cancel speech' : 'Speak a command'}
-              disabled={browserMic && !voice.supported && !liveBusy}
+              disabled={(browserMic && !voice.supported && !liveBusy)
+                || (usingLive && voiceAuth.configured && (voiceAuth.loading || !voiceAuth.user))}
               onClick={() => {
                 if (liveBusy) { live.close(); return; }
                 if (!browserMic) {
