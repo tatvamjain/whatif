@@ -15,6 +15,17 @@ ARG LAB
 RUN npm run build:service -- --mode "$LAB" && \
     mkdir -p "site/$LAB/module" && cp -a dist-lab/. "site/$LAB/module/"
 
+FROM web-build AS app-build
+ARG VITE_FIREBASE_API_KEY
+ARG VITE_FIREBASE_AUTH_DOMAIN
+ARG VITE_FIREBASE_PROJECT_ID
+ARG VITE_FIREBASE_APP_ID
+ENV VITE_FIREBASE_API_KEY=$VITE_FIREBASE_API_KEY \
+    VITE_FIREBASE_AUTH_DOMAIN=$VITE_FIREBASE_AUTH_DOMAIN \
+    VITE_FIREBASE_PROJECT_ID=$VITE_FIREBASE_PROJECT_ID \
+    VITE_FIREBASE_APP_ID=$VITE_FIREBASE_APP_ID
+RUN npx tsc --noEmit && npm run build
+
 FROM nginx:alpine AS lab
 COPY --from=lab-build /app/site/ /usr/share/nginx/html/
 
@@ -30,3 +41,12 @@ COPY server/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY server/live.py ./server/live.py
 CMD ["uvicorn", "server.live:app", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "65536"]
+
+FROM python:3.12-slim AS app
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY server/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server/live.py ./server/live.py
+COPY --from=app-build /app/dist ./dist
+CMD ["sh", "-c", "uvicorn server.live:app --host 0.0.0.0 --port ${PORT:-8080} --ws-max-size 65536"]

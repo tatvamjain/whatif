@@ -1,18 +1,24 @@
 """Optional same-origin WebSocket bridge to Gemini Live. The browser owns the circuit."""
 
 import asyncio
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import json
 import logging
 import os
 from pathlib import Path
+import time
 
+import firebase_admin
+from firebase_admin import auth as firebase_auth
+from firebase_admin.exceptions import FirebaseError
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from google import genai
 from google.auth.exceptions import DefaultCredentialsError
 from google.genai import types
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger("whatif.live")
 app = FastAPI()
@@ -23,6 +29,47 @@ LOCAL_ORIGINS = {
 MAX_UTTERANCE_BYTES = 16_000 * 2 * 16
 MAX_BENCH_ACTIONS = 48
 MAX_SESSIONS = asyncio.Semaphore(2)
+MAX_TURNS_PER_MINUTE = 6
+TURN_WINDOW_SECONDS = 60
+
+
+class TurnRateLimiter:
+    def __init__(self):
+        self.turns: dict[str, deque[float]] = {}
+        self.last_cleanup = float("-inf")
+
+    def allow(self, user_id: str, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else now
+        cutoff = current - TURN_WINDOW_SECONDS
+        if current - self.last_cleanup >= TURN_WINDOW_SECONDS:
+            for identity, entries in tuple(self.turns.items()):
+                while entries and entries[0] <= cutoff:
+                    entries.popleft()
+                if not entries:
+                    del self.turns[identity]
+            self.last_cleanup = current
+
+        entries = self.turns.setdefault(user_id, deque())
+        while entries and entries[0] <= cutoff:
+            entries.popleft()
+        if len(entries) >= MAX_TURNS_PER_MINUTE:
+            return False
+        entries.append(current)
+        return True
+
+
+turn_rate_limiter = TurnRateLimiter()
+
+
+class SPAStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as error:
+            if error.status_code != 404 or path.startswith("api/") or Path(path).suffix:
+                raise
+            return await super().get_response("index.html", scope)
+
 
 INSTRUCTIONS = """
 You control only the WhatIf simulated low-voltage DC circuit bench. Understand
@@ -220,14 +267,61 @@ async def open_session(project: str, lab=None) -> AsyncIterator:
 def live_status():
     configured = bool(os.getenv("GOOGLE_CLOUD_PROJECT", "").strip())
     return {"configured": configured, "message": "" if configured
-            else "Gemini Live needs a Google Cloud project and server credentials. The local bench is ready."}
+            else "Gemini Live needs a Google Cloud project and server credentials. The local bench is ready.",
+            "authRequired": os.getenv("WHATIF_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes"}}
 
 
 class ProtocolError(Exception):
     pass
 
 
-async def relay(socket: WebSocket, session, lab=None):
+async def authenticate_voice(socket: WebSocket) -> str | None:
+    if os.getenv("WHATIF_REQUIRE_AUTH", "").strip().lower() not in {"1", "true", "yes"}:
+        return socket.client.host if socket.client else "local"
+
+    try:
+        packet = await asyncio.wait_for(socket.receive_json(), timeout=8)
+    except TimeoutError:
+        await socket.send_json({"type": "error", "message": "Google sign-in timed out. Sign in and try again."})
+        await socket.close(code=1008)
+        return None
+    except ValueError:
+        await socket.send_json({"type": "error", "message": "Google sign-in is required for Gemini Live."})
+        await socket.close(code=1008)
+        return None
+    except WebSocketDisconnect:
+        return None
+
+    token = packet.get("token") if isinstance(packet, dict) and packet.get("type") == "auth" else None
+    if not isinstance(token, str) or not token or len(token) > 8192:
+        await socket.send_json({"type": "error", "message": "Sign in with Google before using Gemini Live."})
+        await socket.close(code=1008)
+        return None
+
+    project = os.getenv("FIREBASE_PROJECT_ID", "").strip() or os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+    if not project:
+        await socket.send_json({"type": "error", "message": "Firebase sign-in is not configured for this service."})
+        await socket.close(code=1011)
+        return None
+    try:
+        try:
+            firebase_app = firebase_admin.get_app("whatif")
+        except ValueError:
+            firebase_app = firebase_admin.initialize_app(options={"projectId": project}, name="whatif")
+        claims = await asyncio.to_thread(firebase_auth.verify_id_token, token, app=firebase_app)
+    except (FirebaseError, ValueError):
+        await socket.send_json({"type": "error", "message": "Google sign-in expired or could not be verified. Sign in again."})
+        await socket.close(code=1008)
+        return None
+    user_id = claims.get("uid")
+    if not isinstance(user_id, str) or not user_id:
+        await socket.send_json({"type": "error", "message": "Google sign-in could not be verified."})
+        await socket.close(code=1008)
+        return None
+    return user_id
+
+
+async def relay(socket: WebSocket, session, lab=None, user_id="local"):
     pending: dict[str, str] = {}
     send_lock = asyncio.Lock()
     turn = "idle"
@@ -263,6 +357,9 @@ async def relay(socket: WebSocket, session, lab=None):
 
             mode = data.get("type")
             if mode == "start" and turn == "idle":
+                if not turn_rate_limiter.allow(user_id):
+                    await socket.send_json({"type": "error", "message": "Voice limit reached. Try again in a minute."})
+                    return
                 turn = "recording"
                 audio_bytes = 0
                 async with send_lock:
@@ -275,6 +372,9 @@ async def relay(socket: WebSocket, session, lab=None):
                 text = data.get("text")
                 if not isinstance(text, str) or not text.strip() or len(text) > 240:
                     raise ProtocolError("Invalid spoken command text.")
+                if not turn_rate_limiter.allow(user_id):
+                    await socket.send_json({"type": "error", "message": "Voice limit reached. Try again in a minute."})
+                    return
                 turn = "waiting"
                 async with send_lock:
                     # Transcribed commands are user input, not seeded conversation history.
@@ -359,6 +459,9 @@ async def live_voice(socket: WebSocket):
         await socket.send_json({"type": "error", "message": live_status()["message"]})
         await socket.close(code=1008)
         return
+    user_id = await authenticate_voice(socket)
+    if user_id is None:
+        return
     if MAX_SESSIONS.locked():
         await socket.send_json({"type": "error", "message": "Both Live voice sessions are in use. Try again shortly."})
         await socket.close(code=1013)
@@ -367,7 +470,7 @@ async def live_voice(socket: WebSocket):
         async with MAX_SESSIONS, asyncio.timeout(180):
             async with (open_session(project, lab) if lab is not None else open_session(project)) as session:
                 await socket.send_json({"type": "ready"})
-                await relay(socket, session, lab)
+                await relay(socket, session, lab, user_id)
     except WebSocketDisconnect:
         return
     except TimeoutError:
@@ -389,4 +492,4 @@ async def live_voice(socket: WebSocket):
 
 dist = Path(__file__).resolve().parents[1] / "dist"
 if dist.is_dir():
-    app.mount("/", StaticFiles(directory=dist, html=True), name="bench")
+    app.mount("/", SPAStaticFiles(directory=dist, html=True), name="bench")

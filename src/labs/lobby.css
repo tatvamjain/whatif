@@ -149,6 +149,9 @@
 .lab-voice-modes button { font-size: 0.85rem; padding-inline: 0.5rem; }
 .lab-voice-modes [aria-pressed='true'] { color: #162e27; background: #ace6cc; }
 .lab-voice-network { flex-basis: 100%; padding-inline: 0.48rem; color: #d5e1e9; }
+.lab-voice-account { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin: 0; color: #d5e1e9; }
+.lab-voice-account button { padding: 0.38rem 0.65rem; }
+.lab-voice-account small { flex-basis: 100%; }
 .lab-voice-type { flex-basis: 100%; padding-inline: 0.48rem; color: #c5d4e5; font-size: 0.89rem; }
 .lab-voice-type summary { width: fit-content; cursor: pointer; }
 .lab-voice-type form { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.5rem; }

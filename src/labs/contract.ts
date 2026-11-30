@@ -1,5 +1,6 @@
 import type { ComponentProps, ComponentType } from 'react';
 import type { Destination } from './routes';
+import type { VoiceAuthControls } from './voiceAuth';
 
 export type LabId = Exclude<Destination, 'lobby'>;
 export type LabOperation = { action: string; target?: string; value?: number };
@@ -12,6 +13,7 @@ export type LabLinkProps = Omit<ComponentProps<'a'>, 'href' | 'onClick'> & { to:
 export type LabControls = {
   routeCommand: (text: string) => boolean;
   registerLabVoice: (handler: LabVoiceHandler) => () => void;
+  voiceAuth: VoiceAuthControls;
 };
 export type LabPageProps = {
   navigation: LabControls;

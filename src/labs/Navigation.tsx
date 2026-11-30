@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { currentLab, labPaths, spokenDestination, type Destination } from './routes';
 import type { LabControls, LabLinkProps, LabVoiceHandler } from './contract';
+import { useVoiceAuth } from './voiceAuth';
 
 type Navigation = LabControls & {
   destination: Destination;
@@ -18,6 +19,7 @@ export function LabNavigation({ children }: { children: ReactNode }) {
   const [destination, setDestination] = useState(() => currentLab(location.pathname, location.hash));
   const [voiceMessage, setVoiceMessage] = useState('');
   const activeVoice = useRef<{ destination: Destination; handler: LabVoiceHandler } | null>(null);
+  const voiceAuth = useVoiceAuth();
 
   const navigate = useCallback((next: Destination) => {
     const path = labPaths[next];
@@ -61,7 +63,7 @@ export function LabNavigation({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <NavigationContext.Provider value={{ destination, navigate, routeCommand, registerLabVoice, labVoice, voiceMessage }}>
+    <NavigationContext.Provider value={{ destination, navigate, routeCommand, registerLabVoice, voiceAuth, labVoice, voiceMessage }}>
       {children}
     </NavigationContext.Provider>
   );
